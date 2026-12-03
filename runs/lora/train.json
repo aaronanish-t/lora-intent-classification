@@ -1,0 +1,22 @@
+{
+  "name": "lora",
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "per_class": 20,
+  "epochs": 2,
+  "batch_size": 16,
+  "lr": 0.0002,
+  "warmup_frac": 0.05,
+  "rank": 16,
+  "alpha": 32,
+  "dropout": 0.05,
+  "target_modules": "q_proj,k_proj,v_proj,o_proj",
+  "max_len": 96,
+  "seed": 0,
+  "train_examples": 1540,
+  "steps": 194,
+  "trainable_params": 2162688,
+  "total_params": 496195456,
+  "trainable_pct": 0.436,
+  "train_seconds": 2630.9,
+  "final_loss": 0.4914
+}
