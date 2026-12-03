@@ -1,0 +1,10 @@
+{
+  "method": "tfidf_20_per_intent",
+  "test_set": "full",
+  "train_examples": 1540,
+  "fit_seconds": 4.6,
+  "n": 3080,
+  "accuracy": 0.8253246753246753,
+  "macro_f1": 0.8246368014675387,
+  "invalid_rate": 0.0
+}

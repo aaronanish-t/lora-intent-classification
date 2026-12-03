@@ -14,8 +14,46 @@ the scripts and written into this README by `python -m lora_intent.report`.
 ## Results
 
 <!-- RESULTS:START -->
-_Run the commands below to fill this in._
+All rows are scored on the full Banking77 test set (3,080 messages, 77 intents).
+*Free* decoding generates text and anything that is not an intent name counts as wrong;
+*constrained* decoding can only produce one of the 77 names (see below).
+
+| method | decoding | training messages | accuracy | macro-F1 | invalid outputs |
+|---|---|---|---|---|---|
+| Qwen2.5-0.5B-Instruct, zero-shot (77 intents listed in the prompt) | free | 0 | **19.6%** | 19.6% | 41.5% |
+| Qwen2.5-0.5B-Instruct, zero-shot (77 intents listed in the prompt) | constrained | 0 | **26.6%** | 24.1% | 0.0% |
+| Qwen2.5-0.5B-Instruct + LoRA | free | 1,540 | **56.8%** | 60.2% | 15.4% |
+| Qwen2.5-0.5B-Instruct + LoRA | constrained | 1,540 | **59.8%** | 59.3% | 0.0% |
+| TF-IDF + logistic regression | - | 1,540 | **82.5%** | 82.5% | 0.0% |
+| TF-IDF + logistic regression, full training set | - | 10,003 | **91.3%** | 91.4% | 0.0% |
+
+### The LoRA run
+
+| | |
+|---|---|
+| base model | `Qwen/Qwen2.5-0.5B-Instruct` (496M parameters, frozen) |
+| trained parameters | 2,162,688 (**0.436%** of the model), as printed by PEFT |
+| LoRA | rank 16, alpha 32, dropout 0.05, on `q_proj,k_proj,v_proj,o_proj` |
+| data | 1,540 messages (20 per intent), 2 epochs, batch 16, lr 0.0002 |
+| training time | 44 min on a laptop CPU (Intel i5-1235U, no GPU) |
+| final training loss | 0.4914 |
+| inference, LoRA | 434.4 ms per message (batch 16, short prompt) |
+| inference, zero-shot | 1110.6 ms per message (one at a time, 77-name prefix cached) |
 <!-- RESULTS:END -->
+
+### What the numbers say
+
+- **LoRA works, and cheaply.** Training 0.436% of the weights for 44 minutes on a CPU takes the
+  same model from 26.6% to 59.8% (constrained decoding), and cuts invalid answers from 41.5% to
+  15.4% (free decoding).
+- **Constrained decoding helps both models**: +7.0 points zero-shot and +3.0 points after LoRA.
+  Many free-decoding errors are near-miss names that are not labels at all (`card_not_arrival`);
+  the prefix tree forces a real name, which is sometimes the right one.
+- **It still loses to a linear model.** TF-IDF + logistic regression on the same 1,540 messages
+  reaches 82.5%. With 20 examples per intent and two epochs, a 0.5B generative model is not the
+  right tool for a 77-way, keyword-heavy task; this repo reports that rather than hiding it. The
+  likely levers are more data per intent, more epochs, or a classification head instead of
+  generation; none of these were run here.
 
 ## What LoRA does here
 
@@ -110,6 +148,7 @@ tests/
 ## Limits
 
 - One run per setting with one seed; differences of a point or two are within noise.
+- Inference times were measured on a busy laptop and are only comparable within this table.
 - 20 messages per intent and 2 epochs were chosen to fit a CPU budget, not tuned.
 - Banking77 is English and single-label; real routing traffic is messier.
 
