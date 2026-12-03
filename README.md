@@ -1,0 +1,118 @@
+# LoRA fine-tuning for intent classification, on a laptop CPU
+
+[![tests](https://github.com/aaronanish-t/lora-intent-classification/actions/workflows/tests.yml/badge.svg)](https://github.com/aaronanish-t/lora-intent-classification/actions/workflows/tests.yml)
+
+Fine-tune **Qwen2.5-0.5B-Instruct** with **LoRA** (via Hugging Face PEFT) to route bank customer
+messages to one of **77 intents** ([Banking77](https://huggingface.co/datasets/PolyAI/banking77)),
+using only 20 labelled messages per intent. Then measure it honestly: the same model before
+fine-tuning, and a classic TF-IDF + logistic regression baseline trained on the same messages,
+all scored on the same test messages with the same metric.
+
+Everything here ran on a laptop CPU (Intel i5-1235U, no GPU). The numbers below are produced by
+the scripts and written into this README by `python -m lora_intent.report`.
+
+## Results
+
+<!-- RESULTS:START -->
+_Run the commands below to fill this in._
+<!-- RESULTS:END -->
+
+## What LoRA does here
+
+A full fine-tune would update all ~500M weights of the model. LoRA freezes them and adds, next to
+each attention projection (`q_proj`, `k_proj`, `v_proj`, `o_proj`), a pair of small matrices
+`B·A` of rank 16. Only those are trained, so the model's output becomes
+`W·x + (alpha/r)·B·A·x`. `B` starts at zero, so training begins from exactly the base model
+(`tests/test_train.py` checks this, and that the frozen weights never change).
+
+The task is framed as text generation: the model reads
+
+```
+Classify the bank customer's message into one intent.
+Message: I am still waiting on my card?
+Intent:
+```
+
+and must write ` card_arrival` followed by end-of-sequence. The loss is computed only on the
+answer tokens: the prompt is masked with `-100`, so the model is not trained to reproduce the
+question. At test time the output is greedy, normalised (`"Card arrival."` becomes
+`card_arrival`) and must match one of the 77 names; anything else counts as wrong and is
+reported as an invalid output.
+
+## Two decoding modes
+
+A generative classifier can answer with something that is not a label at all (`link_my_card`
+instead of `card_linking`). Each model is therefore scored twice:
+
+- **free**: plain greedy generation; an invalid name counts as wrong.
+- **constrained**: at every step only tokens that continue one of the 77 names (then
+  end-of-sequence) are allowed. The names' token ids are stored in a prefix tree, and Hugging
+  Face's `prefix_allowed_tokens_fn` masks everything else. The model still chooses; it just cannot
+  leave the label set, so the invalid rate is 0 by construction.
+
+The gap between the two rows shows how much of the error is "didn't learn the label names" versus
+"picked the wrong intent".
+
+## How it is measured
+
+- **Same test messages for every row.** The full Banking77 test split (3,080 messages). The
+  zero-shot prompt lists all 77 intent names (about 400 tokens) before the message. That part is
+  identical for every message, so its keys and values are computed once and reused, and each
+  message only processes its own tokens (`generate_ids_shared_prefix`; a test checks that the
+  output equals plain generation). This makes zero-shot on the full test set affordable on a CPU.
+- **Same training messages.** The LoRA model and the main TF-IDF baseline both see the same
+  1,540 messages (20 per intent, stratified, seed 0). A TF-IDF model trained on all 10,003 messages
+  is shown as a reference point.
+- **Metrics.** Accuracy, macro-F1 (each intent weighted equally) and the share of outputs that
+  were not a valid intent name.
+
+## Run it
+
+```bash
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # or the CUDA build
+pip install -r requirements.txt
+
+python -m lora_intent.baseline                                  # TF-IDF baselines, about 1 min
+python -m lora_intent.evaluate --mode zero_shot --name zero_shot
+python -m lora_intent.evaluate --mode zero_shot --constrained --name zero_shot_constrained
+python -m lora_intent.train                                     # LoRA, 20 messages per intent, 2 epochs
+python -m lora_intent.evaluate --mode lora --adapter runs/lora --name lora
+python -m lora_intent.evaluate --mode lora --adapter runs/lora --constrained --name lora_constrained
+python -m lora_intent.report                                    # writes the tables above
+```
+
+Every option has a flag (`python -m lora_intent.train --help`): `--model`, `--per-class`,
+`--epochs`, `--rank`, `--alpha`, `--target-modules`, and so on. On a GPU the same commands run
+unchanged, much faster.
+
+Tests (no downloads: they use a tiny randomly initialised Llama and a fake tokenizer):
+
+```bash
+pytest
+```
+
+## Layout
+
+```
+lora_intent/
+  data.py       Banking77 loading, stratified sampling, prompt, loss masking, output parsing
+  baseline.py   TF-IDF + logistic regression baselines
+  train.py      LoRA fine-tuning loop (PEFT), writes runs/lora/
+  evaluate.py   greedy generation (free or constrained), prefix caching, scoring
+  metrics.py    accuracy, macro-F1, invalid-output rate
+  report.py     fills the results section of this README
+results/        one JSON file per evaluation, with every model output so scores can be re-checked
+runs/lora/      train.json and log.jsonl (the adapter weights are not committed)
+tests/
+```
+
+## Limits
+
+- One run per setting with one seed; differences of a point or two are within noise.
+- 20 messages per intent and 2 epochs were chosen to fit a CPU budget, not tuned.
+- Banking77 is English and single-label; real routing traffic is messier.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# adapter weights and logs from local runs; train.json and log.jsonl are kept
+runs/*
+!runs/lora/
+runs/lora/*
+!runs/lora/train.json
+!runs/lora/log.jsonl
+results_*.log

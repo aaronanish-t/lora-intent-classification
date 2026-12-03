@@ -1,0 +1,7 @@
+# install torch first (CPU or CUDA build), see README
+transformers>=4.46
+peft>=0.13
+datasets>=3.0
+accelerate
+scikit-learn
+pytest
